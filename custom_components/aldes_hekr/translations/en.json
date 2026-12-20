@@ -1,0 +1,34 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Aldes (HEKR Cloud)",
+        "description": "Use the credentials of the AldesConnect CN mobile app.",
+        "data": {
+          "username": "Account (phone or email)",
+          "password": "Password",
+          "pid": "Enterprise PID",
+          "client_type": "Client type"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Invalid credentials or PID",
+      "cannot_connect": "Cannot reach HEKR cloud",
+      "unknown": "Unexpected error, check logs"
+    },
+    "abort": {
+      "already_configured": "This account is already configured"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Polling settings",
+        "data": {
+          "scan_interval": "Scan interval (seconds)"
+        }
+      }
+    }
+  }
+}
