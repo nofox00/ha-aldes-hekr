@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
-from homeassistant.const import UnitOfTemperature, PERCENTAGE, CONCENTRATION_MICROGRAMS_PER_CUBIC_METER
+from homeassistant.const import UnitOfTemperature, PERCENTAGE, UnitOfDensity
 
 DOMAIN = "aldes_hekr"
 
@@ -46,7 +46,7 @@ FIELD_MAP = {
     "pm25": {
         "name": "PM2.5",
         "device_class": SensorDeviceClass.PM25,
-        "unit": CONCENTRATION_MICROGRAMS_PER_CUBIC_METER,
+        "unit": UnitOfDensity.MICROGRAMS_PER_CUBIC_METER,
         "state_class": SensorStateClass.MEASUREMENT,
         "offset": 0,
         "icon": None,
