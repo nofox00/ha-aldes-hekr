@@ -13,11 +13,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+import uuid
 from typing import Any
 
 import aiohttp
 
-from .const import BASE_UAA, BASE_USER
+from .const import BASE_CONSOLE, BASE_UAA, BASE_USER, PROTOCOL_TEMPLATE_PATH
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -59,6 +60,7 @@ class HekrApi:
 
         self._token: str | None = None
         self._refresh_token: str | None = None
+        self._app_tid: str | None = None
         self._expires_at: float = 0.0
         self._lock = asyncio.Lock()
 
@@ -78,6 +80,7 @@ class HekrApi:
         self._token = data.get("access_token")
         self._refresh_token = data.get("refresh_token")
         self._expires_at = data.get("expires_at") or 0.0
+        self._app_tid = data.get("app_tid")
         if self._token:
             _LOGGER.debug(
                 "恢复缓存 token，距过期还有 %d 秒",
@@ -93,6 +96,7 @@ class HekrApi:
                     "access_token": self._token,
                     "refresh_token": self._refresh_token,
                     "expires_at": self._expires_at,
+                    "app_tid": self._app_tid,
                 }
             )
         except Exception as err:  # pylint: disable=broad-except
@@ -170,6 +174,38 @@ class HekrApi:
             await self.async_login()
             return self._token  # type: ignore[return-value]
 
+    async def async_get_token(self) -> str:
+        """公开版：给 WebSocket 通道取 token 用。"""
+        return await self._async_ensure_token()
+
+    async def async_get_app_tid(self) -> str:
+        """APP 唯一标识。首次生成后固定下来，重启也不变。
+
+        同一个 appTid 才能稳定收到设备上报（devSend）；
+        每次换新 id 会被云端当成新客户端，历史通道残留连接。
+        """
+        if self._app_tid:
+            return self._app_tid
+
+        if self._store:
+            try:
+                data = await self._store.async_load() or {}
+            except Exception:  # pylint: disable=broad-except
+                data = {}
+            app_tid = data.get("app_tid")
+            if not app_tid:
+                app_tid = uuid.uuid4().hex
+                data["app_tid"] = app_tid
+                try:
+                    await self._store.async_save(data)
+                except Exception as err:  # pylint: disable=broad-except
+                    _LOGGER.debug("写入 appTid 失败: %s", err)
+            self._app_tid = app_tid
+        else:
+            self._app_tid = uuid.uuid4().hex
+
+        return self._app_tid
+
     # ------------------------------------------------------------------ 数据
 
     async def async_get_devices(self) -> list[dict[str, Any]]:
@@ -184,6 +220,28 @@ class HekrApi:
             raise HekrError(f"快照格式异常: {type(data)}")
         return data
 
+    async def async_get_protocol_template(self, product_public_key: str) -> dict[str, Any]:
+        """取产品协议模板原文，交给 ProtocolTemplate 解析。
+
+        接口：GET {BASE_CONSOLE}/external/device/protocolTemplate
+              Authorization: Bearer <token>
+              X-Hekr-ProdPubKey: <productPublicKey>
+
+        返回结构形如 {"protocol": {"2": {"cmdId":2, "cmdTag":"setSw",
+        "frameType":2, "fields":[{"name":"sw","dataType":"NUMBER","dataLength":1}]}}}
+        """
+        if not product_public_key:
+            return {}
+        data = await self._request(
+            "GET",
+            f"{BASE_CONSOLE}{PROTOCOL_TEMPLATE_PATH}",
+            extra_headers={"X-Hekr-ProdPubKey": str(product_public_key)},
+        )
+        if not isinstance(data, dict):
+            _LOGGER.warning("协议模板结构异常: %s", str(data)[:200])
+            return {}
+        return data
+
     # ------------------------------------------------------------------ 内部
 
     async def _get(self, url: str) -> Any:
@@ -195,10 +253,13 @@ class HekrApi:
         url: str,
         json: dict | None = None,
         auth: bool = True,
+        extra_headers: dict[str, str] | None = None,
     ) -> Any:
         """发请求；401 时先续期，续期不成才重登，然后重试一次。"""
         for attempt in (1, 2):
             headers = {"Accept": "application/json", "User-Agent": "okhttp/4.9.0"}
+            if extra_headers:
+                headers.update(extra_headers)
             if auth:
                 headers["Authorization"] = f"Bearer {await self._async_ensure_token()}"
             try:

@@ -1,0 +1,16 @@
+# 探测产物（含 ctrlKey / productPublicKey / token 之类的东西，别往仓库里放）
+aldes_dump/
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+
+# 打包出来的 zip
+*.zip
+
+# 编辑器 / 系统
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
