@@ -1,0 +1,10 @@
+# 探测脚本要在 Windows 上双击跑，行尾必须是 CRLF，别让 git 改掉
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 其余统一 LF
+*.py text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf

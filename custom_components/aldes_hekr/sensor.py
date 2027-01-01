@@ -8,11 +8,11 @@ from typing import Any
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, FIELD_MAP
+from .const import CONTROL_MAP, DOMAIN, FIELD_MAP
 from .coordinator import AldesCoordinator
+from .entity import build_device_info
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -35,6 +35,9 @@ async def async_setup_entry(
         for key, meta in FIELD_MAP.items():
             # 该机型没有这个参数就不建实体，避免一堆 unknown
             if key not in available:
+                continue
+            # 已经做成开关/档位实体的参数不再重复建只读传感器（否则同名实体有两个）
+            if key in CONTROL_MAP:
                 continue
             entities.append(AldesSensor(coordinator, entry, dev_tid, dev, key, meta))
 
@@ -61,7 +64,6 @@ class AldesSensor(CoordinatorEntity[AldesCoordinator], SensorEntity):
         self._key = key
         self._offset = meta.get("offset") or 0
 
-        name = dev.get("deviceName") or dev_tid
         self._attr_name = meta["name"]
         self._attr_unique_id = f"{dev_tid}_{key}"
         self._attr_device_class = meta.get("device_class")
@@ -70,17 +72,7 @@ class AldesSensor(CoordinatorEntity[AldesCoordinator], SensorEntity):
         if meta.get("icon"):
             self._attr_icon = meta["icon"]
         self._attr_entity_registry_enabled_default = meta.get("enabled", True)
-
-        product = dev.get("productName")
-        if isinstance(product, dict):
-            product = product.get("zh_CN") or product.get("en_US")
-
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, dev_tid)},
-            name=name,
-            manufacturer="Aldes",
-            model=dev.get("model") or product or "Monet",
-        )
+        self._attr_device_info = build_device_info(dev_tid, dev)
 
     @property
     def _device_params(self) -> dict[str, Any]:

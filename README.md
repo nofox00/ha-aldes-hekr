@@ -1,128 +1,45 @@
-# Aldes（氦氪云）Home Assistant 自定义集成
+# ha-aldes-hekr
 
-把 Aldes Easy InspirAIR **Monet** 新风系统接入 HA。数据走 AldesConnect CN App 背后的氦氪云，**不需要拆机、不需要 485、不需要抓包**。
-
-## 它能给你什么
-
-每台 Monet 一个 HA 设备，自动挂上这些实体（只创建该机型实际上报了的字段）：
-
-| 实体 | 单位 | 说明 |
-|---|---|---|
-| 室内温度 | °C | 原始值减 100（119 → 19） |
-| 湿度 | % | |
-| PM2.5 | µg/m³ | |
-| VOC 等级 | — | 1 = 面板的 L1 |
-| 送风温度 | °C | 减 100 |
-| 排风温度 | °C | 减 100 |
-| 滤网剩余 | % | |
-| 风速档位 / 运行模式 / 开关状态 | — | **默认隐藏**，需要时在实体列表里手动启用 |
-
----
+Home Assistant 自定义集成：通过氦氪（HEKR）云接入 **Aldes 爱迪士 Monet 新风系统**。
+读（传感器）+ 写（电源 / 风速 / 模式 / 防冻循环）都支持。当前版本 **v0.2.0**。
 
 ## 安装
 
-### 方式一：手工拷贝（最快）
+1. HACS / Marketplace → 添加自定义仓库 `nofox00/ha-aldes-hekr` → 下载
+2. 或用 HACS 手动模式：把 `custom_components/aldes_hekr` 整个目录拷到 HA 的 `config/custom_components/` 下
+3. 重启 Home Assistant → 设置 → 设备与服务 → 添加集成 → 搜 "Aldes (HEKR Cloud)"
+4. 填 AldesConnect 的账号密码（PID `01665905908` 与 clientType `APP` 已内置，不用改）
 
-1. 把整个 `aldes_hekr` 文件夹放到：
+## 实体
 
-```
-/config/custom_components/aldes_hekr/
-```
+| 平台 | 实体 | 说明 |
+|---|---|---|
+| sensor | 室内温度 / 湿度 / PM2.5 / VOC 等级 / 送风温度 / 排风温度 / 滤网剩余 | 温度类原始值减 100 |
+| switch | 电源、防冻循环 | `sw`、`antifreeze_Sw` |
+| select | 风速档位（1~4 档）、运行模式（自动/手动/睡眠/定时） | `speed`、`mode` |
 
-最终结构必须是：
+## 控制是怎么工作的
 
-```
-/config/custom_components/aldes_hekr/
-├── __init__.py
-├── api.py
-├── config_flow.py
-├── const.py
-├── coordinator.py
-├── sensor.py
-├── manifest.json
-├── strings.json
-├── hacs.json
-└── translations/
-    ├── en.json
-    └── zh-Hans.json
-```
+- 读数走 REST 轮询（默认 60 秒，可改 30 秒起）
+- 控制走 WebSocket 的 `appSend`；设备上报走同一条连接的 `devSend`
+- 命令号不是写死的：启动时按每台设备的 `productPublicKey` 取云端协议模板
+  （`GET https://console-openapi.hekr.me/external/device/protocolTemplate`），
+  把 App 用的 `cmdTag` 翻成 `cmdId`；取不到才退回 `const.py` 里的兜底表
+- Monet 是 `JSON_TRANSPARENT`，**MCU 只认 `data.raw` 二进制帧**，纯 JSON 会被静默丢掉。
+  集成按协议模板自己编帧（`protocol.py`），默认 `RAW_MODE = "raw"`，与 App 完全一致
+- **点下去界面立刻变（乐观更新）**，再由设备上报确认；4 秒内报旧值视为在途，超过宽限期仍不一致或 15 秒无确认就自动回滚
+- 云端对这台设备的 `appSendResp` 经常是 `2000105 uart timeout`（3 秒内没等到主控串口回执），
+  但设备实际已执行。集成把它当作「结果待确认」，**不报错**，只记一条 warning，照常催报同步
+- 下发后后台发一条 `queryDev`（cmdId 0）催设备上报，并在 3 秒后补拉一次快照兜底
 
-2. 重启 Home Assistant
+## 注意
 
-3. 设置 → 设备与服务 → 添加集成 → 搜 **Aldes**
+- `mode=0`（自动）或开启防冻循环时，**风量在设备侧是锁死的**；集成会直接拦住并提示，不发无效指令
+- 温度类参数上报值是「摄氏度 + 100」，集成里已减掉
+- 首次添加后若日志出现 `2000105 uart timeout` 的 warning，属正常现象，以设备实际反应与状态回读为准
 
-4. 填表：
+## 文档
 
-| 字段 | 填什么 |
-|---|---|
-| 账号 | 手机号或注册邮箱 |
-| 密码 | AldesConnect CN 的密码 |
-| 企业 PID | 保持默认 `01665905908` |
-| 客户端类型 | 保持默认 `APP` |
-
-5. 提交。成功后会自动出现「Aldes」设备，两台 Monet 各一个设备条目。
-
-### 方式二：HACS 自定义仓库
-
-把这个文件夹推成一个 GitHub 仓库（根目录放 `custom_components/aldes_hekr/`），然后在 HACS → 集成 → 自定义仓库填仓库 URL，类型选 Integration。
-
----
-
-## 关键实现细节（想改代码时看）
-
-| 项 | 值 |
-|---|---|
-| 登录 | `POST https://uaa-openapi.hekr.me/login`，body `{username, password, pid, clientType}` |
-| 设备列表 | `GET https://user-openapi.hekr.me/device?page=0&size=20` |
-| 设备快照 | `GET https://user-openapi.hekr.me/devSnapshot?page=0&size=20` |
-| 温度编码 | 真实摄氏度 + 100（`offset` 在 `const.py` 的 `FIELD_MAP` 里） |
-| 轮询 | 默认 60 秒，可在集成「配置」里改（最小 30 秒） |
-| token | 内存保存，24 小时有效；401 时自动重登一次 |
-
-**为什么不能填错 pid**：氦氪按 pid 划分企业，pid 不对就查不到用户，服务端只会回一个笼统的 "Could not authenticate user"。
-
----
-
-## 排查
-
-**添加集成时报「账号、密码或 pid 不正确」**
-
-先在容器里确认账号本身没问题：
-
-```bash
-docker exec homeassistant python3 -c "
-import urllib.request, json
-req = urllib.request.Request('https://uaa-openapi.hekr.me/login',
-    data=json.dumps({'username':'你的账号','password':'你的密码',
-                     'pid':'01665905908','clientType':'APP'}).encode(),
-    headers={'Content-Type':'application/json'})
-print(urllib.request.urlopen(req).read().decode()[:300])
-"
-```
-
-返回里带 `access_token` 就说明账号没问题，集成里就能过。
-
-**实体值不对，比如室温显示 119**
-
-说明 `offset` 没生效。检查 `const.py` 里对应字段的 `"offset": TEMPERATURE_OFFSET`。
-
-**实体显示为「不可用」**
-
-设备离线（`online: false`），或者该机型不上报这个参数。到「开发者工具 → 状态」看设备是否有值。
-
-**日志级别**
-
-```yaml
-logger:
-  logs:
-    custom_components.aldes_hekr: debug
-```
-
----
-
-## 已知限制
-
-- **只读**。控制需要走 WebSocket（`hy.hekr.me:186`），本集成没做。
-- `co2` 字段在实测的两台 Monet 上恒为 5000，是无效值，已列入忽略名单。
-- 不同机型参数数量不同（实测 4B 有 48 个、3C 有 28 个），集成按实际上报的字段建实体，不会造出不存在的实体。
-- 依赖氦氪云持续可用。厂商改接口就会失效，这点和所有云接入方案一样。
+- [`控制功能说明.md`](控制功能说明.md)：协议细节、raw 帧格式、下发流程、错误码处理、排查步骤
+- [`CHANGELOG.md`](CHANGELOG.md)：版本变更
+- `tools/`：Windows 上双击就能跑的探测脚本（纯标准库，不需要 pip）
