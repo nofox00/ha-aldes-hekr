@@ -1,0 +1,42 @@
+send_command:
+  name: 下发原始指令
+  description: >-
+    直接往设备发一条氦氪 appSend 帧（data = {"cmdId": N, ...}）。
+    用来试出产品的 cmdId，或临时做界面上没有的控制。
+    注意：code 200 只代表云端已送达，是否真的动作要看设备随后的上报。
+  fields:
+    dev_tid:
+      name: 设备 ID
+      description: 留空则对账号下所有设备下发
+      example: "ESP_2M_1234567890AB"
+      selector:
+        text:
+    cmd_id:
+      name: 命令 ID
+      description: 产品协议里定义的 cmdId，导航常见为 2
+      example: 2
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 255
+          mode: box
+    data:
+      name: 参数
+      description: 除 cmdId 之外要带的键值对
+      example: '{"sw": 1}'
+      selector:
+        object:
+
+dump:
+  name: 导出原始数据
+  description: >-
+    把设备列表与快照原文（含 ctrlKey、各参数 currentValue）
+    写到 JSON 文件，用来核对字段含义、找 cmdId。
+  fields:
+    path:
+      name: 输出路径
+      description: 默认 /config/aldes_hekr_dump.json
+      example: /config/aldes_hekr_dump.json
+      selector:
+        text:

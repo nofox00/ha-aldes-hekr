@@ -122,7 +122,8 @@ logger:
 
 ## 已知限制
 
-- **只读**。控制需要走 WebSocket（`hy.hekr.me:186`），本集成没做。
+- 读数只走 REST 轮询；**控制走 WebSocket 的 `appSend`**（0.2.0 起支持）。
+- 下发的命令号按 `cmdTag` 组织：`CMD_TAG_MAP = {"setSw": .., "setSpeed": .., "setMode": .., "setAntifreeze_Sw": ..}`，用 `tools/aldes_cmd_probe.py` 的 `proto` 模式一次取全，照抄进 `const.py` 即可。表没填的时候不会创建任何可写实体，不会瞎发指令。详见 `控制功能说明.md`。
 - `co2` 字段在实测的两台 Monet 上恒为 5000，是无效值，已列入忽略名单。
 - 不同机型参数数量不同（实测 4B 有 48 个、3C 有 28 个），集成按实际上报的字段建实体，不会造出不存在的实体。
 - 依赖氦氪云持续可用。厂商改接口就会失效，这点和所有云接入方案一样。
